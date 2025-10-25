@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<title>Attachment Viewer</title>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 10px;
+  }
+  #attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .attachment {
+    width: 200px;
+    text-align: center;
+  }
+  img {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+  }
+  iframe {
+    width: 100%;
+    height: 200px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+  }
+  .msg {
+    font-size: 16px;
+    margin-top: 20px;
+  }
+</style>
+
+</head>
+<body>
+
+<div id="attachments" class="msg">Loading attachments...</div>
+
+<script>
+/******************************************************
+ * 1️⃣ CONFIGURATION — CHANGE THIS LINE ONLY
+ ******************************************************/
+// const serviceUrl = "https://yourportal.domain.com/server/rest/services/YourService/FeatureServer/0";
+const serviceUrl = "https://services1.arcgis.com/SzX0i09xRLtlGlOi/ArcGIS/rest/services/simeia_kalamata/FeatureServer/0";
+/******************************************************
+ * 2️⃣ Read GlobalID from Dashboard URL Parameter
+ ******************************************************/
+const params = new URLSearchParams(window.location.search);
+const globalid = params.get("globalid");
+
+if (!globalid) {
+  document.getElementById("attachments").innerText = "No GlobalID provided.";
+  throw new Error("Missing GlobalID parameter.");
+}
+
+/******************************************************
+ * 3️⃣ Helper: Fetch JSON using Portal login session
+ ******************************************************/
+async function fetchJSON(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+  return response.json();
+}
+
+/******************************************************
+ * 4️⃣ Main Logic: Query Feature → Get ObjectID → Load Attachments
+ ******************************************************/
+async function loadAttachments() {
+  try {
+    // Query for the feature matching the GlobalID
+    const queryUrl = `${serviceUrl}/query?where=GlobalID='${globalid}'&outFields=*&f=json`;
+    const featureData = await fetchJSON(queryUrl);
+
+    if (!featureData.features || featureData.features.length === 0) {
+      document.getElementById("attachments").innerText = "No feature found for GlobalID.";
+      return;
+    }
+
+    // Determine correct ObjectID field name
+    const objectIdField = featureData.objectIdFieldName || "OBJECTID";
+    const oid = featureData.features[0].attributes[objectIdField];
+
+    if (oid == null) {
+      document.getElementById("attachments").innerText = "Could not resolve OBJECTID for feature.";
+      return;
+    }
+
+    // Get attachments
+    const attUrl = `${serviceUrl}/${oid}/attachments?f=json`;
+    const attData = await fetchJSON(attUrl);
+
+    if (!attData.attachmentInfos || attData.attachmentInfos.length === 0) {
+      document.getElementById("attachments").innerText = "No attachments found.";
+      return;
+    }
+
+    // Build HTML for each attachment
+    const html = attData.attachmentInfos.map(a => {
+      const url = `${serviceUrl}/${oid}/attachments/${a.id}`;
+      const lower = a.name.toLowerCase();
+
+      if (/\.(jpg|jpeg|png|gif)$/i.test(lower)) {
+        return `
+          <div class="attachment">
+            <img src="${url}" alt="${a.name}" />
+            <a href="${url}" target="_blank">${a.name}</a>
+          </div>`;
+      } else if (/\.(pdf)$/i.test(lower)) {
+        return `
+          <div class="attachment">
+            <iframe src="${url}"></iframe>
+            <a href="${url}" target="_blank">📄 ${a.name}</a>
+          </div>`;
+      } else {
+        return `
+          <div class="attachment">
+            <a href="${url}" target="_blank">📎 ${a.name}</a>
+          </div>`;
+      }
+    }).join("");
+
+    document.getElementById("attachments").innerHTML = html;
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById("attachments").innerText = "Error loading attachments.";
+  }
+}
+
+// Run it
+loadAttachments();
+</script>
+
+</body>
+</html>
